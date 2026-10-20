@@ -1,12 +1,119 @@
 ﻿<Window x:Class="TotpAuthenticatorApp.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:TotpAuthenticatorApp"
-        mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        Title="2FA TOTP Security Suite (RFC 6238)"
+        Height="620" Width="820"
+        WindowStartupLocation="CenterScreen"
+        Background="#0F172A"
+        Foreground="#F8FAFC"
+        FontFamily="Segoe UI">
 
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Заголовок -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,20">
+            <TextBlock Text="TOTP Two-Factor Authenticator" FontSize="26" FontWeight="Bold" Foreground="#38BDF8"/>
+            <TextBlock Text="Bezpieczeństwo Systemów Komputerowych • RFC 6238 / RFC 4226 Engine" FontSize="13" Foreground="#94A3B8" Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <!-- Контент в две колонки -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.2*"/>
+                <ColumnDefinition Width="20"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Левая колонка -->
+            <Border Grid.Column="0" Background="#1E293B" CornerRadius="12" Padding="20">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="1. Konfiguracja Klucza (Secret)" FontWeight="SemiBold" FontSize="16" Foreground="#E2E8F0"/>
+
+                        <TextBlock Text="Nazwa aplikacji / Użytkownik:" FontSize="12" Foreground="#94A3B8" Margin="0,12,0,4"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtIssuer" Grid.Column="0" Text="Politechnika" Background="#334155" Foreground="White" BorderThickness="0" Padding="8,6" TextChanged="OnConfigChanged"/>
+                            <TextBox x:Name="TxtAccount" Grid.Column="2" Text="student@edu.pl" Background="#334155" Foreground="White" BorderThickness="0" Padding="8,6" TextChanged="OnConfigChanged"/>
+                        </Grid>
+
+                        <TextBlock Text="Secret Key (Base32):" FontSize="12" Foreground="#94A3B8" Margin="0,12,0,4"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtSecret" Grid.Column="0" Text="JBSWY3DPEHPK3PXP" Background="#334155" Foreground="#38BDF8" FontWeight="SemiBold" BorderThickness="0" Padding="8,6" TextChanged="OnConfigChanged"/>
+                            <Button Grid.Column="2" Content="Nowy Losowy" Background="#0284C7" Foreground="White" BorderThickness="0" Padding="12,6" Click="BtnGenerateNewSecret_Click" Cursor="Hand"/>
+                        </Grid>
+
+                        <Separator Background="#334155" Margin="0,20"/>
+
+                        <!-- Блок отображения кода -->
+                        <TextBlock Text="2. Wygenerowany Kod TOTP" FontWeight="SemiBold" FontSize="16" Foreground="#E2E8F0"/>
+
+                        <Border Background="#0F172A" CornerRadius="10" Padding="16" Margin="0,12,0,0">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock x:Name="LblTotpCode" Text="------" FontSize="44" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Center"/>
+
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+                                    <TextBlock Text="Ważny jeszcze: " Foreground="#94A3B8" FontSize="13"/>
+                                    <TextBlock x:Name="LblSecondsLeft" Text="30s" Foreground="#F59E0B" FontWeight="Bold" FontSize="13"/>
+                                </StackPanel>
+
+                                <ProgressBar x:Name="PbTimeRemaining" Maximum="30" Value="30" Height="6" Width="200" Margin="0,10,0,0" Foreground="#F59E0B" Background="#334155" BorderThickness="0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Button Content="Kopiuj Kod" Margin="0,10,0,0" Background="#334155" Foreground="#E2E8F0" BorderThickness="0" Padding="10,6" Click="BtnCopyCode_Click" Cursor="Hand"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- Правая колонка -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="16"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- QR код -->
+                <Border Grid.Row="0" Background="#1E293B" CornerRadius="12" Padding="16">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="Zeskanuj telefonem (Google Auth)" FontWeight="SemiBold" FontSize="14" Foreground="#E2E8F0" HorizontalAlignment="Center" Margin="0,0,0,10"/>
+                        <Border Background="White" CornerRadius="8" Padding="6" HorizontalAlignment="Center">
+                            <Image x:Name="ImgQrCode" Width="160" Height="160" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Валидация -->
+                <Border Grid.Row="2" Background="#1E293B" CornerRadius="12" Padding="20">
+                    <StackPanel>
+                        <TextBlock Text="3. Walidacja (Serwer)" FontWeight="SemiBold" FontSize="16" Foreground="#E2E8F0"/>
+                        <TextBlock Text="Wprowadź kod z aplikacji w telefonie, aby przetestować autoryzację:" FontSize="12" Foreground="#94A3B8" Margin="0,6,0,12" TextWrapping="Wrap"/>
+
+                        <TextBox x:Name="TxtInputCode" MaxLength="6" FontSize="20" FontWeight="Bold" TextAlignment="Center" Background="#334155" Foreground="White" BorderThickness="0" Padding="8" Margin="0,0,0,12"/>
+
+                        <Button Content="Zweryfikuj Kod" Background="#10B981" Foreground="White" FontWeight="SemiBold" BorderThickness="0" Padding="0,10" Click="BtnVerify_Click" Cursor="Hand"/>
+
+                        <!-- Индикатор -->
+                        <Border x:Name="BorderResult" Visibility="Collapsed" CornerRadius="8" Padding="12" Margin="0,14,0,0">
+                            <TextBlock x:Name="LblResult" Text="Wynik" FontWeight="Bold" FontSize="14" HorizontalAlignment="Center"/>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
     </Grid>
 </Window>
