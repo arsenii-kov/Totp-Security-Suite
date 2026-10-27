@@ -1,6 +1,10 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -9,124 +13,222 @@ namespace TotpAuthenticatorApp
     public partial class MainWindow : Window
     {
         private readonly DispatcherTimer _timer;
+        private string? _masterPassword;
+        private ObservableCollection<TotpAccount> _accounts = new();
 
         public MainWindow()
         {
             InitializeComponent();
 
-            _timer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromSeconds(1)
-            };
-            _timer.Tick += Timer_Tick;
-            _timer.Start();
+            ListAccounts.ItemsSource = _accounts;
 
-            UpdateTotpDisplay();
-            RefreshQrCode();
+            // Проверяем, существует ли файл хранилища
+            if (!VaultStorage.VaultExists())
+            {
+                LblLockSubtext.Text = "Tworzysz nowy magazyn kluczy! Wprowadź silne hasło główne (Master Password), którym zaszyfrujemy bazę (AES-256-GCM):";
+                BtnUnlock.Content = "Utwórz Magazyn";
+            }
+
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _timer.Tick += Timer_Tick;
+
+            TxtNewSecret.Text = TotpEngine.GenerateSecret(20);
         }
 
         private void Timer_Tick(object? sender, EventArgs e)
         {
-            UpdateTotpDisplay();
+            UpdateAllTotpCodes();
         }
 
-        private void UpdateTotpDisplay()
+        private void UpdateAllTotpCodes()
         {
-            string secret = TxtSecret.Text.Trim();
-            if (string.IsNullOrEmpty(secret))
+            long unixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            int remaining = 30 - (int)(unixSeconds % 30);
+
+            LblGlobalCountdown.Text = $"{remaining}s";
+            PbGlobalTimer.Value = remaining;
+
+            PbGlobalTimer.Foreground = remaining <= 5
+                ? new SolidColorBrush(Color.FromRgb(239, 68, 68))
+                : new SolidColorBrush(Color.FromRgb(245, 158, 11));
+
+            long currentStep = unixSeconds / 30;
+            foreach (var acc in _accounts)
             {
-                LblTotpCode.Text = "------";
-                LblSecondsLeft.Text = "0s";
-                PbTimeRemaining.Value = 0;
+                try
+                {
+                    string raw = TotpEngine.ComputeTotp(acc.SecretKey, currentStep);
+                    acc.CurrentCode = raw.Length == 6 ? $"{raw[..3]} {raw[3..]}" : raw;
+                }
+                catch
+                {
+                    acc.CurrentCode = "ERROR";
+                }
+            }
+        }
+
+        private void BtnUnlock_Click(object sender, RoutedEventArgs e)
+        {
+            string pass = TxtMasterPassword.Password;
+            if (string.IsNullOrWhiteSpace(pass))
+            {
+                ShowLockError("Hasło nie może być puste!");
                 return;
             }
 
             try
             {
-                var (code, remaining) = TotpEngine.GetCurrentCode(secret);
+                if (VaultStorage.VaultExists())
+                {
+                    // Дешифруем хранилище
+                    var loaded = VaultStorage.LoadVault(pass);
+                    _accounts = new ObservableCollection<TotpAccount>(loaded);
+                    ListAccounts.ItemsSource = _accounts;
+                }
+                else
+                {
+                    // Первый запуск: создаем пустое хранилище и сохраняем
+                    _accounts = new ObservableCollection<TotpAccount>
+                    {
+                        new TotpAccount { Issuer = "GitHub", AccountName = "developer@edu.pl", SecretKey = TotpEngine.GenerateSecret(20) },
+                        new TotpAccount { Issuer = "Google", AccountName = "student@gmail.com", SecretKey = TotpEngine.GenerateSecret(20) }
+                    };
+                    ListAccounts.ItemsSource = _accounts;
+                    VaultStorage.SaveVault(new List<TotpAccount>(_accounts), pass);
+                }
 
-                LblTotpCode.Text = code.Length == 6 ? $"{code[..3]} {code[3..]}" : code;
-                LblSecondsLeft.Text = $"{remaining}s";
-                PbTimeRemaining.Value = remaining;
+                _masterPassword = pass;
+                GridLockScreen.Visibility = Visibility.Collapsed;
+                GridMainDashboard.Visibility = Visibility.Visible;
+                LblLockError.Visibility = Visibility.Collapsed;
 
-                PbTimeRemaining.Foreground = remaining <= 5
-                    ? new SolidColorBrush(Color.FromRgb(239, 68, 68))
-                    : new SolidColorBrush(Color.FromRgb(245, 158, 11));
+                UpdateAllTotpCodes();
+                _timer.Start();
+                RefreshQrPreview();
             }
-            catch
+            catch (CryptographicException)
             {
-                LblTotpCode.Text = "ERR";
+                ShowLockError("✕ Błąd: Niepoprawne hasło lub integralność pliku naruszona!");
+            }
+            catch (Exception ex)
+            {
+                ShowLockError($"✕ Błąd: {ex.Message}");
             }
         }
 
-        private void RefreshQrCode()
+        private void ShowLockError(string msg)
+        {
+            LblLockError.Text = msg;
+            LblLockError.Visibility = Visibility.Visible;
+            TxtMasterPassword.SelectAll();
+            TxtMasterPassword.Focus();
+        }
+
+        private void TxtMasterPassword_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                BtnUnlock_Click(sender, e);
+            }
+        }
+
+        private void BtnLock_Click(object sender, RoutedEventArgs e)
+        {
+            _timer.Stop();
+            _masterPassword = null;
+            TxtMasterPassword.Clear();
+            _accounts.Clear();
+
+            GridMainDashboard.Visibility = Visibility.Collapsed;
+            GridLockScreen.Visibility = Visibility.Visible;
+            LblLockError.Visibility = Visibility.Collapsed;
+        }
+
+        private void BtnGenerateSecret_Click(object sender, RoutedEventArgs e)
+        {
+            TxtNewSecret.Text = TotpEngine.GenerateSecret(20);
+        }
+
+        private void TxtNewSecret_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            RefreshQrPreview();
+        }
+
+        private void RefreshQrPreview()
         {
             try
             {
-                string secret = TxtSecret.Text.Trim();
-                string issuer = string.IsNullOrWhiteSpace(TxtIssuer.Text) ? "App" : TxtIssuer.Text.Trim();
-                string account = string.IsNullOrWhiteSpace(TxtAccount.Text) ? "User" : TxtAccount.Text.Trim();
+                string secret = TxtNewSecret.Text.Trim();
+                string issuer = string.IsNullOrWhiteSpace(TxtNewIssuer.Text) ? "App" : TxtNewIssuer.Text.Trim();
+                string account = string.IsNullOrWhiteSpace(TxtNewAccount.Text) ? "User" : TxtNewAccount.Text.Trim();
 
                 if (!string.IsNullOrEmpty(secret))
                 {
-                    ImgQrCode.Source = TotpEngine.GenerateQrCodeImage(issuer, account, secret);
+                    ImgAccountQr.Source = TotpEngine.GenerateQrCodeImage(issuer, account, secret);
                 }
             }
             catch
             {
-                ImgQrCode.Source = null;
+                ImgAccountQr.Source = null;
             }
         }
 
-        private void OnConfigChanged(object sender, TextChangedEventArgs e)
+        private void BtnSaveAccount_Click(object sender, RoutedEventArgs e)
         {
-            if (!IsLoaded) return;
-            UpdateTotpDisplay();
-            RefreshQrCode();
-        }
+            string issuer = TxtNewIssuer.Text.Trim();
+            string account = TxtNewAccount.Text.Trim();
+            string secret = TxtNewSecret.Text.Trim();
 
-        private void BtnGenerateNewSecret_Click(object sender, RoutedEventArgs e)
-        {
-            TxtSecret.Text = TotpEngine.GenerateSecret(20);
-            TxtInputCode.Clear();
-            BorderResult.Visibility = Visibility.Collapsed;
-        }
-
-        private void BtnCopyCode_Click(object sender, RoutedEventArgs e)
-        {
-            string rawCode = LblTotpCode.Text.Replace(" ", "");
-            if (rawCode.Length == 6)
+            if (string.IsNullOrEmpty(issuer) || string.IsNullOrEmpty(secret))
             {
-                Clipboard.SetText(rawCode);
-                MessageBox.Show("Kod został skopiowany do schowka!", "Sukces", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-        }
-
-        private void BtnVerify_Click(object sender, RoutedEventArgs e)
-        {
-            string secret = TxtSecret.Text.Trim();
-            string input = TxtInputCode.Text.Trim();
-
-            if (string.IsNullOrEmpty(input))
-            {
-                MessageBox.Show("Wprowadź kod!", "Uwaga", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("Podaj nazwę serwisu i klucz sekretny!", "Uwaga", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
-            bool isValid = TotpEngine.ValidateCode(secret, input, window: 1);
+            var newAcc = new TotpAccount
+            {
+                Issuer = issuer,
+                AccountName = account,
+                SecretKey = secret
+            };
 
-            BorderResult.Visibility = Visibility.Visible;
-            if (isValid)
+            _accounts.Add(newAcc);
+            UpdateAllTotpCodes();
+
+            if (!string.IsNullOrEmpty(_masterPassword))
             {
-                BorderResult.Background = new SolidColorBrush(Color.FromArgb(50, 16, 185, 129));
-                LblResult.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
-                LblResult.Text = "✓ AUTORYZACJA UDANA (KOD POPRAWNY)";
+                VaultStorage.SaveVault(new List<TotpAccount>(_accounts), _masterPassword);
             }
-            else
+
+            TxtNewSecret.Text = TotpEngine.GenerateSecret(20);
+            MessageBox.Show("Konto zostało pomyślnie dodane i zaszyfrowane w magazynie!", "Sukces", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        private void BtnDeleteAccount_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is TotpAccount acc)
             {
-                BorderResult.Background = new SolidColorBrush(Color.FromArgb(50, 239, 68, 68));
-                LblResult.Foreground = new SolidColorBrush(Color.FromRgb(248, 113, 113));
-                LblResult.Text = "✕ BŁĄD: KOD NIEPOPRAWNY LUB WYGASŁ";
+                var res = MessageBox.Show($"Czy na pewno chcesz usunąć konto {acc.Issuer} ({acc.AccountName})?", "Potwierdzenie", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (res == MessageBoxResult.Yes)
+                {
+                    _accounts.Remove(acc);
+                    if (!string.IsNullOrEmpty(_masterPassword))
+                    {
+                        VaultStorage.SaveVault(new List<TotpAccount>(_accounts), _masterPassword);
+                    }
+                }
+            }
+        }
+
+        private void ListAccounts_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (ListAccounts.SelectedItem is TotpAccount selected)
+            {
+                string raw = selected.CurrentCode.Replace(" ", "");
+                if (raw.Length == 6)
+                {
+                    Clipboard.SetText(raw);
+                }
             }
         }
     }

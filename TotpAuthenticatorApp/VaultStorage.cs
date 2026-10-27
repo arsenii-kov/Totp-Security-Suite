@@ -28,13 +28,17 @@ namespace TotpAuthenticatorApp
             byte[] tag = new byte[TagSize];
             byte[] ciphertext = new byte[plaintext.Length];
 
-            using var pbkdf2 = new Rfc2898DeriveBytes(masterPassword, salt, Pbkdf2Iterations, HashAlgorithmName.SHA256);
-            byte[] key = pbkdf2.GetBytes(KeySize);
+            // Современный вызов PBKDF2 без создания устаревшего объекта
+            byte[] key = Rfc2898DeriveBytes.Pbkdf2(
+                masterPassword,
+                salt,
+                Pbkdf2Iterations,
+                HashAlgorithmName.SHA256,
+                KeySize);
 
             using var aesGcm = new AesGcm(key, TagSize);
             aesGcm.Encrypt(nonce, plaintext, ciphertext, tag);
 
-            // Формат файла: [16B Salt] + [12B Nonce] + [16B Tag] + [N Bytes Ciphertext]
             using var fs = new FileStream(VaultFileName, FileMode.Create, FileAccess.Write);
             fs.Write(salt, 0, salt.Length);
             fs.Write(nonce, 0, nonce.Length);
@@ -67,13 +71,17 @@ namespace TotpAuthenticatorApp
             byte[] ciphertext = new byte[ciphertextSize];
             Array.Copy(fileBytes, offset, ciphertext, 0, ciphertextSize);
 
-            using var pbkdf2 = new Rfc2898DeriveBytes(masterPassword, salt, Pbkdf2Iterations, HashAlgorithmName.SHA256);
-            byte[] key = pbkdf2.GetBytes(KeySize);
+            // Современный вызов PBKDF2
+            byte[] key = Rfc2898DeriveBytes.Pbkdf2(
+                masterPassword,
+                salt,
+                Pbkdf2Iterations,
+                HashAlgorithmName.SHA256,
+                KeySize);
 
             byte[] plaintext = new byte[ciphertextSize];
             using var aesGcm = new AesGcm(key, TagSize);
 
-            // Если пароль неверный или данные подделаны, AesGcm выбросит CryptographicException
             aesGcm.Decrypt(nonce, ciphertext, tag, plaintext);
 
             string json = Encoding.UTF8.GetString(plaintext);
