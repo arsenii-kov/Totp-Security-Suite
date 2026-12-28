@@ -1,166 +1,418 @@
 ﻿<Window x:Class="TotpAuthenticatorApp.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="2FA Encrypted Vault (AES-256-GCM + TOTP RFC 6238)"
-        Height="680" Width="960"
+        Title="2FA Security Suite — AES-256-GCM Vault &amp; TOTP (RFC 6238)"
+        Height="720" Width="1060"
+        MinHeight="640" MinWidth="920"
         WindowStartupLocation="CenterScreen"
         Background="#0F172A"
         Foreground="#F8FAFC"
         FontFamily="Segoe UI">
 
-	<Grid>
-		<!-- 1. ЭКРАН АВТОРИЗАЦИИ / БЛОКИРОВКИ (Отображается пока хранилище закрыто) -->
-		<Grid x:Name="GridLockScreen" Visibility="Visible" Background="#0F172A">
-			<Border Background="#1E293B" CornerRadius="16" Width="400" Padding="32" VerticalAlignment="Center" HorizontalAlignment="Center" BorderBrush="#334155" BorderThickness="1">
-				<StackPanel>
-					<TextBlock Text="🔒 2FA Secure Vault" FontSize="24" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Center"/>
-					<TextBlock x:Name="LblLockSubtext" Text="Wprowadź hasło główne (Master Password), aby odszyfrować magazyn kluczy (AES-256-GCM):"
+    <Window.Resources>
+        <!-- Dark TabItem Style -->
+        <Style x:Key="DarkTabItem" TargetType="TabItem">
+            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="12,8" Margin="0,0,6,10" BorderThickness="1" BorderBrush="Transparent">
+                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#26354D"/>
+                                <Setter Property="Foreground" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#0284C7"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#38BDF8"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Rounded Button Helper -->
+        <Style x:Key="ActionChipButton" TargetType="Button">
+            <Setter Property="Background" Value="#1E293B"/>
+            <Setter Property="Foreground" Value="#CBD5E1"/>
+            <Setter Property="BorderBrush" Value="#334155"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBd" Property="Background" Value="#334155"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <!-- 1. EKRAN AUTORYZACJI / BLOKADY -->
+        <Grid x:Name="GridLockScreen" Visibility="Visible" Background="#0F172A">
+            <Border Background="#1E293B" CornerRadius="16" Width="430" Padding="34" VerticalAlignment="Center" HorizontalAlignment="Center" BorderBrush="#334155" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="🔒 2FA Secure Vault" FontSize="26" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="LblLockSubtext" Text="Wprowadź hasło główne (Master Password), aby odszyfrować magazyn kluczy (AES-256-GCM):"
                                FontSize="12" Foreground="#94A3B8" Margin="0,10,0,20" TextWrapping="Wrap" TextAlignment="Center"/>
 
-					<TextBlock Text="Master Password:" FontSize="12" Foreground="#94A3B8" Margin="0,0,0,6"/>
-					<PasswordBox x:Name="TxtMasterPassword" Background="#334155" Foreground="White" BorderThickness="0" Padding="10" FontSize="14" KeyDown="TxtMasterPassword_KeyDown"/>
+                    <TextBlock Text="Hasło główne (Master Password):" FontSize="12" Foreground="#94A3B8" Margin="0,0,0,6"/>
+                    <PasswordBox x:Name="TxtMasterPassword" Background="#334155" Foreground="White" BorderThickness="0" Padding="10" FontSize="14"
+                                 KeyDown="TxtMasterPassword_KeyDown" PasswordChanged="TxtMasterPassword_PasswordChanged"/>
 
-					<Button x:Name="BtnUnlock" Content="Odblokuj Magazyn" Margin="0,16,0,0" Background="#0284C7" Foreground="White" FontWeight="SemiBold"
-                            BorderThickness="0" Padding="0,10" Cursor="Hand" Click="BtnUnlock_Click"/>
+                    <!-- Wskaźnik siły hasła (widoczny przy tworzeniu nowego magazynu) -->
+                    <StackPanel x:Name="PanelPasswordStrength" Visibility="Collapsed" Margin="0,10,0,0">
+                        <Grid Margin="0,0,0,4">
+                            <TextBlock Text="Siła hasła:" FontSize="11" Foreground="#94A3B8" HorizontalAlignment="Left"/>
+                            <TextBlock x:Name="LblPasswordStrength" Text="Brak" FontSize="11" FontWeight="SemiBold" Foreground="#94A3B8" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <ProgressBar x:Name="PbPasswordStrength" Maximum="100" Value="0" Height="6" Background="#334155" Foreground="#EF4444" BorderThickness="0"/>
+                    </StackPanel>
 
-					<TextBlock x:Name="LblLockError" Visibility="Collapsed" Text="✕ Niepoprawne hasło lub uszkodzony plik!"
-                               Foreground="#F87171" FontSize="12" Margin="0,12,0,0" HorizontalAlignment="Center" FontWeight="SemiBold"/>
-				</StackPanel>
-			</Border>
-		</Grid>
+                    <Button x:Name="BtnUnlock" Content="Odblokuj Magazyn" Margin="0,18,0,0" Background="#0284C7" Foreground="White" FontWeight="SemiBold"
+                            BorderThickness="0" Padding="0,11" Cursor="Hand" Click="BtnUnlock_Click"/>
 
-		<!-- 2. ГЛАВНЫЙ ДАШБОРД (Доступен после ввода мастер-пароля) -->
-		<Grid x:Name="GridMainDashboard" Visibility="Collapsed" Margin="24">
-			<Grid.RowDefinitions>
-				<RowDefinition Height="Auto"/>
-				<RowDefinition Height="*"/>
-			</Grid.RowDefinitions>
+                    <TextBlock x:Name="LblLockError" Visibility="Collapsed" Text="✕ Niepoprawne hasło lub uszkodzony plik!"
+                               Foreground="#F87171" FontSize="12" Margin="0,12,0,0" HorizontalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"/>
 
-			<!-- Верхняя панель -->
-			<Grid Grid.Row="0" Margin="0,0,0,20">
-				<Grid.ColumnDefinitions>
-					<ColumnDefinition Width="*"/>
-					<ColumnDefinition Width="Auto"/>
-				</Grid.ColumnDefinitions>
+                    <Border Background="#0F172A" CornerRadius="8" Padding="10,8" Margin="0,20,0,0" BorderBrush="#334155" BorderThickness="1">
+                        <TextBlock Text="AES-256-GCM (AEAD) • PBKDF2-HMAC-SHA256 (600 000 iter.)"
+                                   FontSize="11" Foreground="#64748B" HorizontalAlignment="Center"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Grid>
 
-				<StackPanel Grid.Column="0">
-					<TextBlock Text="2FA Secure Key Vault" FontSize="24" FontWeight="Bold" Foreground="#38BDF8"/>
-					<TextBlock Text="Zaszyfrowany magazyn AES-GCM • Dynamic Truncation RFC 4226" FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0"/>
-				</StackPanel>
+        <!-- 2. GŁÓWNY DASHBOARD -->
+        <Grid x:Name="GridMainDashboard" Visibility="Collapsed" Margin="24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
-				<!-- Таймер и кнопка блокировки -->
-				<StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-					<Border Background="#1E293B" CornerRadius="8" Padding="12,6" Margin="0,0,12,0">
-						<StackPanel Orientation="Horizontal">
-							<TextBlock Text="Odświeżenie za: " Foreground="#94A3B8" FontSize="13" VerticalAlignment="Center"/>
-							<TextBlock x:Name="LblGlobalCountdown" Text="30s" Foreground="#F59E0B" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" Margin="4,0,8,0"/>
-							<ProgressBar x:Name="PbGlobalTimer" Maximum="30" Value="30" Width="60" Height="6" Foreground="#F59E0B" Background="#334155" BorderThickness="0" VerticalAlignment="Center"/>
-						</StackPanel>
-					</Border>
-					<Button Content="Zablokuj 🔒" Background="#334155" Foreground="#E2E8F0" BorderThickness="0" Padding="12,8" Cursor="Hand" Click="BtnLock_Click"/>
-				</StackPanel>
-			</Grid>
+            <!-- Górny pasek -->
+            <Grid Grid.Row="0" Margin="0,0,0,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-			<!-- Основной сплит: Список аккаунтов (слева) и Управление/Детали (справа) -->
-			<Grid Grid.Row="1">
-				<Grid.ColumnDefinitions>
-					<ColumnDefinition Width="1.3*"/>
-					<ColumnDefinition Width="20"/>
-					<ColumnDefinition Width="*"/>
-				</Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="2FA Security Suite" FontSize="24" FontWeight="Bold" Foreground="#38BDF8"/>
+                    <TextBlock Text="Zaszyfrowany magazyn AES-256-GCM • TOTP RFC 6238 / Dynamic Truncation RFC 4226" FontSize="12" Foreground="#94A3B8" Margin="0,3,0,0"/>
+                </StackPanel>
 
-				<!-- Левая колонка: Список сохранённых сервисов -->
-				<Border Grid.Column="0" Background="#1E293B" CornerRadius="12" Padding="16">
-					<Grid>
-						<Grid.RowDefinitions>
-							<RowDefinition Height="Auto"/>
-							<RowDefinition Height="*"/>
-						</Grid.RowDefinitions>
+                <!-- Toast + Timer + Blokada -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="BorderToast" Visibility="Collapsed" Background="#065F46" BorderBrush="#10B981" BorderThickness="1"
+                            CornerRadius="8" Padding="12,6" Margin="0,0,12,0">
+                        <TextBlock x:Name="LblToast" Text="✓ Skopiowano kod!" Foreground="#A7F3D0" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </Border>
 
-						<TextBlock Grid.Row="0" Text="Zapisane Konta" FontWeight="SemiBold" FontSize="16" Foreground="#E2E8F0" Margin="4,0,0,12"/>
+                    <Border Background="#1E293B" CornerRadius="8" Padding="12,6" Margin="0,0,12,0" BorderBrush="#334155" BorderThickness="1">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Odświeżenie za: " Foreground="#94A3B8" FontSize="13" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblGlobalCountdown" Text="30s" Foreground="#F59E0B" FontWeight="Bold" FontSize="13" VerticalAlignment="Center" Margin="4,0,8,0"/>
+                            <ProgressBar x:Name="PbGlobalTimer" Maximum="30" Value="30" Width="64" Height="6" Foreground="#F59E0B" Background="#334155" BorderThickness="0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <Button Content="Zablokuj 🔒" Background="#334155" Foreground="#E2E8F0" BorderThickness="0" Padding="14,8" FontWeight="SemiBold" Cursor="Hand" Click="BtnLock_Click"/>
+                </StackPanel>
+            </Grid>
 
-						<ListBox x:Name="ListAccounts" Grid.Row="1" Background="Transparent" BorderThickness="0"
+            <!-- Główny podział: Lista kont (lewo) i Zakładki narzędzi (prawo) -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.15*"/>
+                    <ColumnDefinition Width="20"/>
+                    <ColumnDefinition Width="1.05*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Lewa kolumna: Lista zapisanych kont -->
+                <Border Grid.Column="0" Background="#1E293B" CornerRadius="12" Padding="16" BorderBrush="#334155" BorderThickness="1">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="4,0,4,12">
+                            <TextBlock Text="Zapisane Konta (Tokeny TOTP)" FontWeight="SemiBold" FontSize="16" Foreground="#E2E8F0" HorizontalAlignment="Left"/>
+                            <TextBlock Text="Kliknij konto, aby je wybrać" FontSize="11" Foreground="#64748B" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <ListBox x:Name="ListAccounts" Grid.Row="1" Background="Transparent" BorderThickness="0"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="ListAccounts_SelectionChanged">
-							<ListBox.ItemTemplate>
-								<DataTemplate>
-									<Border Background="#0F172A" CornerRadius="10" Padding="14,10" Margin="0,0,0,8" BorderBrush="#334155" BorderThickness="1">
-										<Grid>
-											<Grid.ColumnDefinitions>
-												<ColumnDefinition Width="*"/>
-												<ColumnDefinition Width="Auto"/>
-												<ColumnDefinition Width="Auto"/>
-											</Grid.ColumnDefinitions>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border x:Name="CardBorder" Background="#0F172A" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="#334155" BorderThickness="1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
 
-											<!-- Название сервиса и аккаунт -->
-											<StackPanel Grid.Column="0" VerticalAlignment="Center">
-												<TextBlock Text="{Binding Issuer}" FontSize="15" FontWeight="Bold" Foreground="#38BDF8"/>
-												<TextBlock Text="{Binding AccountName}" FontSize="12" Foreground="#94A3B8" Margin="0,2,0,0"/>
-											</StackPanel>
+                                            <!-- Nazwa serwisu i konto -->
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Issuer}" FontSize="15" FontWeight="Bold" Foreground="#38BDF8"/>
+                                                <TextBlock Text="{Binding AccountName}" FontSize="12" Foreground="#94A3B8" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
 
-											<!-- Код -->
-											<TextBlock Grid.Column="1" Text="{Binding CurrentCode}" FontSize="24" FontWeight="Bold" Foreground="#4ADE80"
-                                                       VerticalAlignment="Center" Margin="16,0"/>
+                                            <!-- Kod 6-cyfrowy -->
+                                            <TextBlock Grid.Column="1" Text="{Binding CurrentCode}" FontSize="24" FontWeight="Bold" FontFamily="Consolas"
+                                                       Foreground="#4ADE80" VerticalAlignment="Center" Margin="14,0"/>
 
-											<!-- Кнопка удаления -->
-											<Button Grid.Column="2" Content="✕" Background="Transparent" Foreground="#94A3B8" FontSize="14" BorderThickness="0"
-                                                    Padding="6" Cursor="Hand" Click="BtnDeleteAccount_Click" Tag="{Binding}"/>
-										</Grid>
-									</Border>
-								</DataTemplate>
-							</ListBox.ItemTemplate>
-							<ListBox.ItemContainerStyle>
-								<Style TargetType="ListBoxItem">
-									<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-									<Setter Property="Padding" Value="0"/>
-									<Setter Property="Background" Value="Transparent"/>
-									<Setter Property="Template">
-										<Setter.Value>
-											<ControlTemplate TargetType="ListBoxItem">
-												<ContentPresenter/>
-											</ControlTemplate>
-										</Setter.Value>
-									</Setter>
-								</Style>
-							</ListBox.ItemContainerStyle>
-						</ListBox>
-					</Grid>
-				</Border>
+                                            <!-- Przyciski akcji -->
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Content="Kopiuj" Style="{StaticResource ActionChipButton}" Margin="0,0,6,0"
+                                                        Click="BtnCopyCode_Click" Tag="{Binding}"/>
+                                                <Button Content="QR" Style="{StaticResource ActionChipButton}" Margin="0,0,6,0"
+                                                        Click="BtnShowQr_Click" Tag="{Binding}"/>
+                                                <Button Content="✕" Background="Transparent" Foreground="#94A3B8" FontSize="13" BorderThickness="0"
+                                                        Padding="6,4" Cursor="Hand" Click="BtnDeleteAccount_Click" Tag="{Binding}" ToolTip="Usuń konto"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="SelHighlight" CornerRadius="11" BorderThickness="2" BorderBrush="Transparent" Margin="0,0,0,0">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="SelHighlight" Property="BorderBrush" Value="#38BDF8"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                        </ListBox>
+                    </Grid>
+                </Border>
 
-				<!-- Правая колонка: Форма добавления нового аккаунта и QR-код -->
-				<Border Grid.Column="2" Background="#1E293B" CornerRadius="12" Padding="20">
-					<ScrollViewer VerticalScrollBarVisibility="Auto">
-						<StackPanel>
-							<TextBlock Text="Dodaj Nowe Konto" FontWeight="SemiBold" FontSize="16" Foreground="#E2E8F0"/>
+                <!-- Prawa kolumna: Zakładki (Dodaj konto | Weryfikacja 2FA | Inspektor Kryptograficzny) -->
+                <Border Grid.Column="2" Background="#1E293B" CornerRadius="12" Padding="18" BorderBrush="#334155" BorderThickness="1">
+                    <TabControl x:Name="MainTabs" Background="Transparent" BorderThickness="0">
+                        <!-- ZAKŁADKA 1: DODAJ KONTO -->
+                        <TabItem Header="+ Dodaj konto" Style="{StaticResource DarkTabItem}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="Dodaj nowe konto do magazynu" FontWeight="SemiBold" FontSize="15" Foreground="#E2E8F0"/>
 
-							<TextBlock Text="Serwis (np. GitHub, Google):" FontSize="12" Foreground="#94A3B8" Margin="0,12,0,4"/>
-							<TextBox x:Name="TxtNewIssuer" Background="#334155" Foreground="White" BorderThickness="0" Padding="8,6" Text="GitHub"/>
+                                    <TextBlock Text="Serwis (np. GitHub, Google, Uczelnia):" FontSize="12" Foreground="#94A3B8" Margin="0,12,0,4"/>
+                                    <TextBox x:Name="TxtNewIssuer" Background="#334155" Foreground="White" BorderThickness="0" Padding="8,7"
+                                             Text="GitHub" TextChanged="NewAccountField_TextChanged"/>
 
-							<TextBlock Text="Nazwa konta (Login / Email):" FontSize="12" Foreground="#94A3B8" Margin="0,10,0,4"/>
-							<TextBox x:Name="TxtNewAccount" Background="#334155" Foreground="White" BorderThickness="0" Padding="8,6" Text="user@example.com"/>
+                                    <TextBlock Text="Nazwa konta (Login / Email):" FontSize="12" Foreground="#94A3B8" Margin="0,10,0,4"/>
+                                    <TextBox x:Name="TxtNewAccount" Background="#334155" Foreground="White" BorderThickness="0" Padding="8,7"
+                                             Text="user@example.com" TextChanged="NewAccountField_TextChanged"/>
 
-							<TextBlock Text="Secret Key (Base32):" FontSize="12" Foreground="#94A3B8" Margin="0,10,0,4"/>
-							<Grid>
-								<Grid.ColumnDefinitions>
-									<ColumnDefinition Width="*"/>
-									<ColumnDefinition Width="8"/>
-									<ColumnDefinition Width="Auto"/>
-								</Grid.ColumnDefinitions>
-								<TextBox x:Name="TxtNewSecret" Grid.Column="0" Background="#334155" Foreground="#38BDF8" BorderThickness="0" Padding="8,6" TextChanged="TxtNewSecret_TextChanged"/>
-								<Button Grid.Column="2" Content="Generuj" Background="#0284C7" Foreground="White" BorderThickness="0" Padding="10,6" Cursor="Hand" Click="BtnGenerateSecret_Click"/>
-							</Grid>
+                                    <TextBlock Text="Secret Key (Base32, 160 bitów):" FontSize="12" Foreground="#94A3B8" Margin="0,10,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtNewSecret" Grid.Column="0" Background="#334155" Foreground="#38BDF8" FontFamily="Consolas"
+                                                 BorderThickness="0" Padding="8,7" TextChanged="NewAccountField_TextChanged"/>
+                                        <Button Grid.Column="2" Content="Generuj" Background="#0284C7" Foreground="White" FontWeight="SemiBold"
+                                                BorderThickness="0" Padding="12,7" Cursor="Hand" Click="BtnGenerateSecret_Click"/>
+                                    </Grid>
 
-							<!-- QR код для быстрого добавления в телефон -->
-							<TextBlock Text="Podgląd QR (do zeskanowania):" FontSize="12" Foreground="#94A3B8" Margin="0,14,0,6"/>
-							<Border Background="White" CornerRadius="8" Padding="6" HorizontalAlignment="Center">
-								<Image x:Name="ImgAccountQr" Width="130" Height="130" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
-							</Border>
+                                    <TextBlock Text="Podgląd QR (otpauth://totp/... — zgodny z Google Authenticator):" FontSize="11" Foreground="#94A3B8" Margin="0,14,0,6"/>
+                                    <Border Background="White" CornerRadius="8" Padding="6" HorizontalAlignment="Center">
+                                        <Image x:Name="ImgAccountQr" Width="136" Height="136" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                    </Border>
 
-							<Button Content="+ Zapisz do Zaszyfrowanego Magazynu" Margin="0,16,0,0" Background="#10B981" Foreground="White"
-                                    FontWeight="SemiBold" BorderThickness="0" Padding="0,10" Cursor="Hand" Click="BtnSaveAccount_Click"/>
-						</StackPanel>
-					</ScrollViewer>
-				</Border>
-			</Grid>
-		</Grid>
-	</Grid>
+                                    <Button Content="+ Zapisz do Zaszyfrowanego Magazynu" Margin="0,16,0,0" Background="#10B981" Foreground="White"
+                                            FontWeight="SemiBold" BorderThickness="0" Padding="0,11" Cursor="Hand" Click="BtnSaveAccount_Click"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- ZAKŁADKA 2: WERYFIKACJA 2FA -->
+                        <TabItem Header="✓ Weryfikacja 2FA" Style="{StaticResource DarkTabItem}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="Symulator weryfikacji po stronie serwera" FontWeight="SemiBold" FontSize="15" Foreground="#E2E8F0"/>
+                                    <TextBlock Text="Sprawdź, czy 6-cyfrowy kod (np. z telefonu lub z listy po lewej) przechodzi walidację RFC 6238 z oknem tolerancji czasowej ±30s."
+                                               FontSize="12" Foreground="#94A3B8" Margin="0,6,0,14" TextWrapping="Wrap"/>
+
+                                    <Border Background="#0F172A" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1" Margin="0,0,0,14">
+                                        <StackPanel>
+                                            <TextBlock Text="Weryfikowane konto (wybrane na liście):" FontSize="11" Foreground="#64748B"/>
+                                            <TextBlock x:Name="LblVerifyAccount" Text="Wybierz konto z listy po lewej" FontSize="14" FontWeight="Bold" Foreground="#38BDF8" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <TextBlock Text="Wprowadź 6-cyfrowy kod TOTP:" FontSize="12" Foreground="#94A3B8" Margin="0,0,0,6"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="TxtVerifyCode" Grid.Column="0" Background="#334155" Foreground="White" FontFamily="Consolas"
+                                                 FontSize="20" FontWeight="Bold" Padding="10,8" BorderThickness="0" MaxLength="7"
+                                                 KeyDown="TxtVerifyCode_KeyDown"/>
+                                        <Button Grid.Column="2" Content="Sprawdź kod" Background="#0284C7" Foreground="White" FontWeight="SemiBold"
+                                                BorderThickness="0" Padding="16,8" Cursor="Hand" Click="BtnVerifyCode_Click"/>
+                                    </Grid>
+
+                                    <!-- Wynik weryfikacji -->
+                                    <Border x:Name="BorderVerifyResult" Visibility="Collapsed" CornerRadius="10" Padding="14" Margin="0,16,0,0" BorderThickness="1">
+                                        <StackPanel>
+                                            <TextBlock x:Name="LblVerifyTitle" FontSize="15" FontWeight="Bold"/>
+                                            <TextBlock x:Name="LblVerifyDetail" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Informacja techniczna -->
+                                    <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,18,0,0" BorderBrush="#334155" BorderThickness="1">
+                                        <StackPanel>
+                                            <TextBlock Text="Zabezpieczenia weryfikacji:" FontSize="12" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,6"/>
+                                            <TextBlock Text="• Okno tolerancji (Clock Drift): T−1, T, T+1 (±30 s)" FontSize="11" Foreground="#94A3B8" Margin="0,2"/>
+                                            <TextBlock Text="• Porównanie stałoczasowe: CryptographicOperations.FixedTimeEquals (ochrona przed timing attack)" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,2"/>
+                                            <TextBlock Text="• Algorytm: HMAC-SHA1 + Dynamic Truncation (RFC 4226)" FontSize="11" Foreground="#94A3B8" Margin="0,2"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- ZAKŁADKA 3: INSPEKTOR KRYPTOGRAFICZNY -->
+                        <TabItem Header="⚙ Kryptografia" Style="{StaticResource DarkTabItem}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="Podgląd algorytmu TOTP (RFC 4226 / 6238)" FontWeight="SemiBold" FontSize="15" Foreground="#E2E8F0" Margin="0,0,0,10"/>
+
+                                    <Border Background="#0F172A" CornerRadius="10" Padding="14" BorderBrush="#334155" BorderThickness="1">
+                                        <StackPanel>
+                                            <TextBlock x:Name="LblInspectAccount" Text="Konto: —" FontSize="13" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,8"/>
+
+                                            <Grid Margin="0,2">
+                                                <TextBlock Text="Czas UNIX (UTC):" FontSize="11" Foreground="#94A3B8"/>
+                                                <TextBlock x:Name="LblInspectUnix" Text="—" FontSize="12" FontFamily="Consolas" Foreground="#F8FAFC" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                            <Grid Margin="0,2">
+                                                <TextBlock Text="Krok czasowy T = ⌊Unix / 30⌋:" FontSize="11" Foreground="#94A3B8"/>
+                                                <TextBlock x:Name="LblInspectStep" Text="—" FontSize="12" FontFamily="Consolas" Foreground="#F59E0B" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                            </Grid>
+
+                                            <TextBlock Text="HMAC-SHA1(SecretKey, T) — 20 bajtów:" FontSize="11" Foreground="#94A3B8" Margin="0,8,0,3"/>
+                                            <Border Background="#1E293B" CornerRadius="6" Padding="8,6">
+                                                <TextBlock x:Name="LblInspectHmac" Text="—" FontSize="11" FontFamily="Consolas" Foreground="#CBD5E1" TextWrapping="Wrap"/>
+                                            </Border>
+
+                                            <Grid Margin="0,8,0,2">
+                                                <TextBlock Text="Dynamic Truncation (Offset = hash[19] &amp; 0x0F):" FontSize="11" Foreground="#94A3B8"/>
+                                                <TextBlock x:Name="LblInspectOffset" Text="—" FontSize="12" FontFamily="Consolas" Foreground="#38BDF8" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                            <Grid Margin="0,2">
+                                                <TextBlock Text="4 bajty od offsetu (maska 0x7FFFFFFF):" FontSize="11" Foreground="#94A3B8"/>
+                                                <TextBlock x:Name="LblInspectTrunc" Text="—" FontSize="12" FontFamily="Consolas" Foreground="#F8FAFC" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                            <Grid Margin="0,4,0,0">
+                                                <TextBlock Text="Wynik (BinaryCode mod 10⁶):" FontSize="11" Foreground="#94A3B8"/>
+                                                <TextBlock x:Name="LblInspectCode" Text="—" FontSize="14" FontFamily="Consolas" Foreground="#4ADE80" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <TextBlock Text="Bezpieczeństwo magazynu (AES-256-GCM)" FontWeight="SemiBold" FontSize="15" Foreground="#E2E8F0" Margin="0,16,0,10"/>
+
+                                    <Border Background="#0F172A" CornerRadius="10" Padding="14" BorderBrush="#334155" BorderThickness="1">
+                                        <StackPanel>
+                                            <Grid Margin="0,2">
+                                                <TextBlock Text="Plik magazynu:" FontSize="11" Foreground="#94A3B8"/>
+                                                <TextBlock x:Name="LblVaultFile" Text="vault.enc" FontSize="12" FontFamily="Consolas" Foreground="#F8FAFC" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                            <Grid Margin="0,2">
+                                                <TextBlock Text="Szyfr:" FontSize="11" Foreground="#94A3B8"/>
+                                                <TextBlock Text="AES-256-GCM (AEAD)" FontSize="12" FontFamily="Consolas" Foreground="#38BDF8" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                            <Grid Margin="0,2">
+                                                <TextBlock Text="Derywacja klucza (KDF):" FontSize="11" Foreground="#94A3B8"/>
+                                                <TextBlock Text="PBKDF2-SHA256 (600 000 iter.)" FontSize="12" FontFamily="Consolas" Foreground="#F8FAFC" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                            <Grid Margin="0,2">
+                                                <TextBlock Text="Układ binarny pliku:" FontSize="11" Foreground="#94A3B8"/>
+                                                <TextBlock x:Name="LblVaultLayout" Text="Salt 16B | Nonce 12B | Tag 16B" FontSize="11" FontFamily="Consolas" Foreground="#CBD5E1" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                            <Grid Margin="0,6,0,0">
+                                                <TextBlock Text="Integralność (Auth Tag):" FontSize="11" Foreground="#94A3B8"/>
+                                                <TextBlock Text="✓ Zweryfikowana (OK)" FontSize="12" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+                    </TabControl>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- 3. MODAL PODGLĄDU QR DLA ZAPISANEGO KONTA -->
+        <Grid x:Name="GridQrModal" Visibility="Collapsed" Background="#CC0F172A">
+            <Border Background="#1E293B" CornerRadius="16" Width="380" Padding="26" VerticalAlignment="Center" HorizontalAlignment="Center" BorderBrush="#38BDF8" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock x:Name="LblQrModalTitle" Text="GitHub" FontSize="20" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="LblQrModalAccount" Text="user@example.com" FontSize="12" Foreground="#94A3B8" HorizontalAlignment="Center" Margin="0,2,0,16"/>
+
+                    <Border Background="White" CornerRadius="10" Padding="10" HorizontalAlignment="Center">
+                        <Image x:Name="ImgQrModal" Width="200" Height="200" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                    </Border>
+
+                    <TextBlock Text="Klucz sekretny (Base32):" FontSize="11" Foreground="#94A3B8" Margin="0,16,0,4"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="TxtQrModalSecret" Grid.Column="0" IsReadOnly="True" Background="#0F172A" Foreground="#E2E8F0"
+                                 FontFamily="Consolas" FontSize="12" Padding="8,6" BorderThickness="0"/>
+                        <Button x:Name="BtnToggleModalSecret" Grid.Column="2" Content="Pokaż" Style="{StaticResource ActionChipButton}"
+                                Padding="10,6" Click="BtnToggleModalSecret_Click"/>
+                    </Grid>
+
+                    <Button Content="Zamknij" Margin="0,18,0,0" Background="#334155" Foreground="White" FontWeight="SemiBold"
+                            BorderThickness="0" Padding="0,10" Cursor="Hand" Click="BtnCloseQrModal_Click"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
 </Window>

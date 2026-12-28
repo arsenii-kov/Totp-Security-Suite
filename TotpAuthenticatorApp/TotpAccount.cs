@@ -1,6 +1,7 @@
 ﻿using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 
 namespace TotpAuthenticatorApp
 {
@@ -12,11 +13,17 @@ namespace TotpAuthenticatorApp
         public string SecretKey { get; set; } = string.Empty;
 
         private string _currentCode = "------";
+        [JsonIgnore]
         public string CurrentCode
         {
             get => _currentCode;
             set { _currentCode = value; OnPropertyChanged(); }
         }
+
+        [JsonIgnore]
+        public string DisplayName => string.IsNullOrWhiteSpace(AccountName)
+            ? Issuer
+            : $"{Issuer} ({AccountName})";
 
         public event PropertyChangedEventHandler? PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
